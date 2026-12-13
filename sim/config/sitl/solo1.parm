@@ -1,0 +1,2 @@
+# Instance -I0: MAVLink system id of solo1 (the bridge pins the first autopilot it hears).
+SYSID_THISMAV 1

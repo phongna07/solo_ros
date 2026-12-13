@@ -1,0 +1,38 @@
+# Demo field: three UAVs abreast fly 30 m east past two pillars. World = Gazebo world (ENU, m).
+# The origin is the Gazebo world origin = SITL home (ORIGIN_LAT/LON in sim/.env.sim; keep equal).
+origin_mode: fixed
+origin_uav: null
+origin_lat: -35.363262
+origin_lon: 149.165237
+field_yaw_deg: 0.0      # world +x = east, as in Gazebo
+description: Simulation, straight line with two pillars (sim/gz/worlds/line_2obs.sdf)
+world_name: line_2obs
+# swarm_gate.parse_goal rejects goals within GOAL_CLAMP_MARGIN + ROBOT_RADIUS of the bounds,
+# so the field extends well past the goal (30, 0).
+xlim: [-5, 40]
+ylim: [-10, 10]
+viewing_radius: 0.8
+tar_max_speed: 0.6
+
+starts:                 # [x, y, z]: spawn XY of solo1..3 (SOLOn_START in sim/.env.sim); z = flight_altitude
+  - [0, -3, 3]
+  - [0, 0, 3]
+  - [0, 3, 3]
+
+target:
+  waypoints:            # loader requirement only; the goal comes from /target/ground_truth
+    - [30, 0]
+
+# Empty on purpose: the MPC learns the pillars only through LiDAR, as in the field.
+obstacles:
+  rects: []
+  circles: []
+
+params:
+  GRID_RESOLUTION: 0.15
+  LOCAL_PLAN_RADIUS: 10
+  UNKNOWN_POLICY: optimistic
+  UNKNOWN_COST: 1.5
+  TARGET_REPLAN_THRESHOLD: 0.6
+  PATH_DEVIATION_THRESHOLD: 1.0
+  GRID_CELLS: [[-1, 0], [1, 0]]

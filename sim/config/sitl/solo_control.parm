@@ -1,0 +1,4 @@
+# Control parameters exported from a real Solo (QGC: Parameters > Tools > Save to file), filtered to
+# PID / speed and acceleration limits / WPNAV / PSC / ANGLE_MAX / failsafe. Never compass, INS
+# (IMU) or SERIAL parameters: they belong to the Solo hardware.
+# Empty until a Solo export is available: SITL then flies ArduPilot's Iris defaults (sim/README.md).

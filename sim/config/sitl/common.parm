@@ -1,0 +1,17 @@
+# Loaded by sim/gz/start.sh after ArduPilot's copter.parm (+ gazebo-iris.parm with Gazebo).
+# Simulation without RC transmitter or QGC: the virtual pilot (sim/scenario) uses SITL serial1.
+#
+# No RC throttle failsafe: SITL's simulated RC idles at 1000 us and nobody moves the sticks.
+FS_THR_ENABLE 0
+# No GCS failsafe: the virtual pilot disconnects after takeoff (would RTL after FS_GCS_TIMEOUT).
+# On the Solos this follows the field setup; the GUIDED velocity timeout is measured separately.
+FS_GCS_ENABLE 0
+# Keep all pre-arm checks (GPS, EKF, compass): the scenario waits until arming is accepted.
+ARMING_CHECK 1
+# The bridge cannot command yaw (solo.yaml yaw_mode: none): hold the heading in GUIDED.
+WP_YAW_BEHAVIOR 0
+# Position stream for the bridge is requested by mavlink_backend (SET_MESSAGE_INTERVAL);
+# these defaults only cover the GCS link before that request.
+SR0_POSITION 10
+SR0_EXT_STAT 2
+SR0_EXTRA1 4

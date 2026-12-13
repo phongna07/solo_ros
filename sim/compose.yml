@@ -1,0 +1,228 @@
+# Simulated fleet: Gazebo + 3 ArduCopter SITL (gz), three "Pis" running the Pi image (solo1..3)
+# and the laptop/GCS (gcs). Use sim/run.sh, which passes --env-file sim/.env.sim.
+# The Pi deployment (../docker-compose.yml) is not involved.
+name: solo_sim
+
+x-solo: &solo
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+    args:
+      MPC_LOCK: sim/locks/mpc-py310-x86_64.lock
+      RUST_TARGET_CPU: ${RUST_TARGET_CPU:-native}
+  image: solo_ros:humble-sim
+  init: true
+  stop_grace_period: 20s
+  # Own network and IPC namespace per "Pi": Fast DDS cannot take shared memory between them,
+  # so inter-Pi DDS crosses simnet (and netem), as Wi-Fi does in the field.
+  ipc: private
+  shm_size: 256m
+  command: ["/sim/solo_start.sh"]
+  # volumes: per service (each "Pi" keeps its own runs/ directory, like the Pi's bind mount)
+  environment: &solo-env
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}
+    ROS_PEERS: ${ROS_PEERS}
+    FASTDDS_PEERS_RANGE: ${FASTDDS_PEERS_RANGE:-32}
+    FASTRTPS_DEFAULT_PROFILES_FILE: /tmp/fastdds_peers.xml
+    BRIDGE_PROTOCOL: mavlink
+    MAVLINK_SOURCE: ${MAVLINK_SOURCE}
+    GCS_IP: ${GCS_IP}
+    AUTOSTART: bridge
+    SOLO_MPC_BACKEND: rust-native
+    SIM_MPC: ${SIM_MPC:-1}
+    SIM_UAVS: ${SIM_UAVS:-3}
+    CPU_PERIOD: ${CPU_PERIOD}
+  cpu_period: ${CPU_PERIOD}
+
+services:
+  gz:
+    build:
+      context: ..
+      dockerfile: sim/gz/Dockerfile
+      target: ${GZ_TARGET:-gz}
+    image: solo_sim_gz:${GZ_TARGET:-gz}
+    init: true
+    ipc: private
+    shm_size: 1g
+    cpuset: ${GZ_CPUSET}
+    networks:
+      simnet: {ipv4_address: "${GZ_IP}"}
+    volumes:
+      - ./gz:/sim/gz:ro
+      - ./config:/sim/config:ro
+      - ../docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
+      - ../runs/sim/gz:/sim/runs
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}
+      ROS_PEERS: ${ROS_PEERS}
+      FASTDDS_PEERS_RANGE: ${FASTDDS_PEERS_RANGE:-32}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /tmp/fastdds_peers.xml
+      SIM_PHYSICS: ${SIM_PHYSICS}
+      SIM_UAVS: ${SIM_UAVS:-3}
+      SIM_GUI: ${SIM_GUI:-0}
+      DISPLAY: ${DISPLAY:-:0}
+      ORIGIN_LAT: ${ORIGIN_LAT}
+      ORIGIN_LON: ${ORIGIN_LON}
+      ORIGIN_ALT: ${ORIGIN_ALT}
+      SOLO_IPS: ${SOLO1_IP},${SOLO2_IP},${SOLO3_IP}
+      SOLO_STARTS: ${SOLO1_START};${SOLO2_START};${SOLO3_START}
+      NVIDIA_VISIBLE_DEVICES: all          # with runtime nvidia (physics gazebo): gpu_lidar on the GPU
+      NVIDIA_DRIVER_CAPABILITIES: all
+    runtime: ${GZ_RUNTIME:-runc}
+    stop_grace_period: 10s
+
+  solo1:
+    <<: *solo
+    hostname: solo1
+    cpuset: ${SOLO1_CPUSET}
+    cpu_quota: ${SOLO1_CPU_QUOTA:-0}
+    networks:
+      simnet: {ipv4_address: "${SOLO1_IP}"}
+    volumes:
+      - ../ros2_ws/src:/ros2_ws/src
+      - ../docker/autostart.sh:/autostart.sh:ro
+      - ../docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
+      - ./solo_start.sh:/sim/solo_start.sh:ro
+      - ./config:/sim/config:ro
+      - ../runs/sim/solo1:/ros2_ws/runs
+      - numba-cache:/var/cache/numba
+    environment:
+      <<: *solo-env
+      SOLO_NAME: solo1
+      UAV_NAME: uav1
+
+  solo2:
+    <<: *solo
+    hostname: solo2
+    cpuset: ${SOLO2_CPUSET}
+    cpu_quota: ${SOLO2_CPU_QUOTA:-0}
+    networks:
+      simnet: {ipv4_address: "${SOLO2_IP}"}
+    volumes:
+      - ../ros2_ws/src:/ros2_ws/src
+      - ../docker/autostart.sh:/autostart.sh:ro
+      - ../docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
+      - ./solo_start.sh:/sim/solo_start.sh:ro
+      - ./config:/sim/config:ro
+      - ../runs/sim/solo2:/ros2_ws/runs
+      - numba-cache:/var/cache/numba
+    environment:
+      <<: *solo-env
+      SOLO_NAME: solo2
+      UAV_NAME: uav2
+
+  solo3:
+    <<: *solo
+    hostname: solo3
+    cpuset: ${SOLO3_CPUSET}
+    cpu_quota: ${SOLO3_CPU_QUOTA:-0}
+    networks:
+      simnet: {ipv4_address: "${SOLO3_IP}"}
+    volumes:
+      - ../ros2_ws/src:/ros2_ws/src
+      - ../docker/autostart.sh:/autostart.sh:ro
+      - ../docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
+      - ./solo_start.sh:/sim/solo_start.sh:ro
+      - ./config:/sim/config:ro
+      - ../runs/sim/solo3:/ros2_ws/runs
+      - numba-cache:/var/cache/numba
+    environment:
+      <<: *solo-env
+      SOLO_NAME: solo3
+      UAV_NAME: uav3
+
+  # Laptop/GCS: swarm_origin, swarm_commander (docker exec -it), scenario and metrics.
+  gcs:
+    image: solo_ros:humble-sim
+    init: true
+    ipc: shareable          # private to gcs, except for the rviz service (--gui)
+    hostname: gcs
+    cpuset: ${GCS_CPUSET}
+    networks:
+      simnet: {ipv4_address: "${GCS_IP}"}
+    command: ["sleep", "infinity"]
+    volumes:
+      - ../ros2_ws/src:/ros2_ws/src
+      - ../docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
+      - ./config:/sim/config:ro
+      - ./scenario:/sim/scenario:ro
+      - ../runs/sim/gcs:/ros2_ws/runs
+      - ../rviz:/rviz:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}
+      ROS_PEERS: ${ROS_PEERS}
+      FASTDDS_PEERS_RANGE: ${FASTDDS_PEERS_RANGE:-32}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /tmp/fastdds_peers.xml
+      DISPLAY: ${DISPLAY:-:0}
+      SIM_UAVS: ${SIM_UAVS:-3}
+      GZ_IP: ${GZ_IP}
+
+  # RViz on the "laptop" (run.sh up --gui): network namespace and IPC of gcs, so it is one more
+  # laptop process (same IP .100, same netem). docker/Dockerfile.viz built for amd64.
+  rviz:
+    profiles: ["gui"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.viz
+    image: solo_viz:humble-sim
+    network_mode: "service:gcs"
+    ipc: "service:gcs"
+    depends_on: [gcs]
+    runtime: ${GZ_RUNTIME:-runc}
+    command: ["rviz2", "-d", "${RVIZ_CONFIG:-/rviz/laptop.rviz}"]
+    volumes:
+      - ../rviz:/rviz:ro
+      - ../docker/fastdds_profile.sh:/usr/local/bin/fastdds_profile.sh:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}
+      ROS_PEERS: ${ROS_PEERS}
+      FASTDDS_PEERS_RANGE: ${FASTDDS_PEERS_RANGE:-32}
+      FASTRTPS_DEFAULT_PROFILES_FILE: /tmp/fastdds_peers.xml
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+
+  # netem sidecars (Phase 4): one per DDS host, in its network namespace. Profile NET_PROFILE
+  # (sim/netem/profiles), only traffic to the DDS peers .100-.103 (sim/netem/apply.sh).
+  netem-gcs: &netem
+    build: ./netem
+    image: solo_sim_netem
+    network_mode: "service:gcs"
+    cap_add: [NET_ADMIN]
+    init: true
+    depends_on: [gcs]
+    volumes:
+      - ./netem:/sim/netem:ro
+    environment: &netem-env
+      NET_PROFILE: ${NET_PROFILE:-ideal}
+      DDS_PEERS: ${GCS_IP} ${SOLO1_IP} ${SOLO2_IP} ${SOLO3_IP}
+      SELF_IP: ${GCS_IP}
+  netem-solo1:
+    <<: *netem
+    network_mode: "service:solo1"
+    depends_on: [solo1]
+    environment: {<<: *netem-env, SELF_IP: "${SOLO1_IP}"}
+  netem-solo2:
+    <<: *netem
+    network_mode: "service:solo2"
+    depends_on: [solo2]
+    environment: {<<: *netem-env, SELF_IP: "${SOLO2_IP}"}
+  netem-solo3:
+    <<: *netem
+    network_mode: "service:solo3"
+    depends_on: [solo3]
+    environment: {<<: *netem-env, SELF_IP: "${SOLO3_IP}"}
+
+networks:
+  simnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${SIM_SUBNET}
+
+volumes:
+  numba-cache:

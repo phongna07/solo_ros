@@ -1,0 +1,3 @@
+# Single-UAV test (run.sh up --uavs 1): uav1 on solo1.
+uavs:
+  - name: uav1

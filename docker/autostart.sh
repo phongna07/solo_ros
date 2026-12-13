@@ -5,6 +5,7 @@
 #   bridge  -> ros2 launch solo_bridge bridge.launch.py    (Solo serial link; sends velocity only
 #                                                           on /$SOLO_NAME/cmd_vel in GUIDED + armed)
 #   empty   -> nothing; start nodes by hand with `docker exec -it solo bash`
+# MAVLINK_SOURCE: mavlink-router input, default /dev/ttyAMA0:921600 (the simulation uses UDP).
 # Logs: runs/autostart/<item>.log on the Pi (bind mount, kept across restarts).
 # The container stays up either way so `docker exec` shells keep working.
 source /opt/ros/humble/setup.bash
@@ -36,7 +37,7 @@ for item in "${items[@]}"; do
       [[ "$item" == bridge ]] && bridge_requested=1
       if [[ "$item" == bridge && "${BRIDGE_PROTOCOL:-mavlink}" == mavlink ]]; then
         mavlink-routerd -t 0 -e 127.0.0.1:14540 -e "${GCS_IP:-192.168.2.100}:14550" \
-          /dev/ttyAMA0:921600 >> "$logdir/mavlink-router.log" 2>&1 &
+          "${MAVLINK_SOURCE:-/dev/ttyAMA0:921600}" >> "$logdir/mavlink-router.log" 2>&1 &
         router_pid=$!
         sleep 0.3
         if ! kill -0 "$router_pid" 2>/dev/null; then

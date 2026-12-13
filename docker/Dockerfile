@@ -64,7 +64,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-humble-mavros-msgs ros-humble-visualization-msgs ros-humble-trajectory-msgs \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
-COPY docker/mpc-py310-aarch64.lock /opt/mpc/mpc.lock
+# The simulation builds this image on x86_64 with MPC_LOCK=sim/locks/mpc-py310-x86_64.lock
+# (same versions, x86 hashes). The Pi keeps the default.
+ARG MPC_LOCK=docker/mpc-py310-aarch64.lock
+COPY ${MPC_LOCK} /opt/mpc/mpc.lock
 RUN python3 -m venv --system-site-packages /opt/venvs/mpc \
  && uv pip install --python /opt/venvs/mpc/bin/python --require-hashes -r /opt/mpc/mpc.lock
 ENV PYTHONPATH=/opt/venvs/mpc/lib/python3.10/site-packages \
@@ -78,7 +81,7 @@ ENV SOLO_MPC_RS_LIB=/opt/mpc/libuav3d_mpc.so
 
 COPY --from=router-builder /build/build/src/mavlink-routerd /usr/local/bin/mavlink-routerd
 RUN uv pip install --python /opt/venvs/mpc/bin/python pymavlink==2.4.50 \
- && mavlink-routerd --help >/dev/null \
+ && mavlink-routerd --version >/dev/null \
  && python3 -c "from pymavlink import mavutil"
 
 COPY ros2_ws/src ./src

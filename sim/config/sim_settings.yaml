@@ -1,0 +1,9 @@
+# Controller + solo_link settings of the simulated Pis: the swarm setpoint settings used in the
+# field (scripts/mpc_pi.sh), unchanged. Simulation-only overrides go below `base`.
+base: /ros2_ws/src/solo_mpc_hardware/config/swarm_setpoint.yaml
+
+# The simulated LD19 sits 0.10 m above base_link (sim/gz/models/quad_lidar/model.sdf.in): at the
+# Solo's 0.04 m it would be inside the Iris dome. Same yaw as solo.yaml.
+lidar_mount:
+  xyz: [0.0, 0.0, 0.10]
+  yaw: -1.5708

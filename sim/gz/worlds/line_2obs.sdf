@@ -1,0 +1,115 @@
+<?xml version="1.0"?>
+<!-- Demo world: open field, two pillars (r 0.4 m, 6 m high) at (10, 0) and (20, 1.5).
+     World frame = ENU (x east, y north), origin = SITL home (sim/.env.sim ORIGIN_*).
+     sim/gz/start.sh replaces the UAVS comment below with one <include> per UAV. -->
+<sdf version="1.9">
+  <world name="line_2obs">
+    <!-- 1.25 ms steps, lock-step with every ArduCopter SITL through ArduPilotPlugin
+         (SCHED_LOOP_RATE 400, as on the Solo). Measured on the lab PC (2026-12-13); the gz main
+         loop costs about 1.4 ms wall per step with 3 UAVs, with or without gpu_lidar:
+           1 ms     RTF 0.73   FC ok
+           1.25 ms  RTF 0.89   FC ok (1 UAV checked)   <- chosen: 3-UAV runs are INVALID here
+           1.5 ms   RTF 1.00   FC: "GPS 1: not healthy" at arming, flights complete
+           2 ms     -          FC ~333 Hz, "Main loop slow", arming refused
+           2.5 ms   RTF 1.00   FC ~287 Hz, "Main loop slow", slow velocity tracking
+         Empirical; no full explanation yet. line_avoid marks a run INVALID on RTF < 0.95 or on
+         these FC messages (pilot.SIM_FAULTS). 1 UAV keeps RTF 1.0 at 1 ms. -->
+    <physics name="1_25ms" type="ignore">
+      <max_step_size>0.00125</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <!-- Ground truth: PosePublisher in each UAV model (models/quad_lidar), /sim/<uav>/ground_truth. -->
+
+    <spherical_coordinates>
+      <latitude_deg>-35.363262</latitude_deg>
+      <longitude_deg>149.165237</longitude_deg>
+      <elevation>584</elevation>
+      <heading_deg>0</heading_deg>
+      <surface_model>EARTH_WGS84</surface_model>
+    </spherical_coordinates>
+
+    <scene>
+      <ambient>0.8 0.8 0.8</ambient>
+      <background>0.75 0.8 0.85</background>
+      <grid>false</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 20 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry>
+          <material>
+            <ambient>0.45 0.55 0.4 1</ambient>
+            <diffuse>0.45 0.55 0.4 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Start line (x = 0) and goal marker (30, 0): visuals only, below the LiDAR plane. -->
+    <model name="markers">
+      <static>true</static>
+      <link name="link">
+        <visual name="start_line">
+          <pose>0 0 0.005 0 0 0</pose>
+          <geometry><box><size>0.1 8 0.01</size></box></geometry>
+          <material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse></material>
+        </visual>
+        <visual name="goal">
+          <pose>30 0 0.005 0 0 0</pose>
+          <geometry><cylinder><radius>3.0</radius><length>0.01</length></cylinder></geometry>
+          <material><ambient>0.9 0.8 0.2 1</ambient><diffuse>0.9 0.8 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="pillar_1">
+      <static>true</static>
+      <pose>10 0 3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.4</radius><length>6</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.4</radius><length>6</length></cylinder></geometry>
+          <material><ambient>0.8 0.2 0.2 1</ambient><diffuse>0.8 0.2 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="pillar_2">
+      <static>true</static>
+      <pose>20 1.5 3 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><cylinder><radius>0.4</radius><length>6</length></cylinder></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><cylinder><radius>0.4</radius><length>6</length></cylinder></geometry>
+          <material><ambient>0.8 0.2 0.2 1</ambient><diffuse>0.8 0.2 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- UAVS -->
+  </world>
+</sdf>

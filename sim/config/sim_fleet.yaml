@@ -1,0 +1,5 @@
+# Simulated fleet: uavN runs on the container soloN (UAV_NAME / SOLO_NAME in sim/compose.yml).
+uavs:
+  - name: uav1
+  - name: uav2
+  - name: uav3

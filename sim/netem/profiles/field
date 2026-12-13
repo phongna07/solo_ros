@@ -1,0 +1,7 @@
+# Field Wi-Fi as measured on 2026-12-12 (docs/audit_2026-12-12.md, audit_dds_2026-12-12.json):
+# one-way p95 11-20 ms, RTT p95 25-29 ms, ~1 % loss, longest gap 321 ms in 40 s.
+#   delay: mean 6 ms, jitter 8 ms, paretonormal -> one-way p95 ~19 ms, RTT p95 ~30 ms.
+#   loss: Gilbert-Elliott, all packets lost in the bad state. Mean burst 1/r = 60 packets,
+#   about 0.3 s of a Pi's DDS egress (~200 packets/s, all peers together, i.e. the sender's
+#   Wi-Fi drops out for every peer); p = r * 1 % / 99 % -> ~1 % loss, one gap per ~30 s.
+NETEM="delay 6ms 8ms distribution paretonormal loss gemodel 0.017% 1.7% 100% 0%"
