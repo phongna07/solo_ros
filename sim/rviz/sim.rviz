@@ -1,0 +1,280 @@
+# Replay of a simulation bag (sim/run.sh scenario --bag; sim/tools/play_sim_bag.sh).
+# Per UAV (colour solo1 red, solo2 green, solo3 blue): ground-truth trail, LiDAR,
+# MPC planned path (thin), MPC prediction (thick), corridor.
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Time
+    Name: Time
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 60
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Show Axes: true
+      Show Arrows: false
+      Marker Scale: 1
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Obstacles / goal / bounds
+      Enabled: true
+      Namespaces: {}
+      Topic:
+        Value: /sim/obstacles
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/Pose
+      Name: Goal
+      Enabled: true
+      Shape: Axes
+      Axes Length: 1
+      Axes Radius: 0.1
+      Topic:
+        Value: /target/ground_truth
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: solo1 ground truth trail
+      Enabled: true
+      Line Style: Lines
+      Color: 255; 60; 60
+      Alpha: 1
+      Buffer Length: 1
+      Topic:
+        Value: /sim/solo1/gt_path
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: solo1 LiDAR
+      Enabled: true
+      Topic:
+        Value: /solo1/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.06
+      Color Transformer: FlatColor
+      Color: 255; 60; 60
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: uav1 MPC path
+      Enabled: true
+      Line Style: Lines
+      Color: 255; 60; 60
+      Alpha: 0.5
+      Buffer Length: 1
+      Topic:
+        Value: /uav1/mpc/path
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: uav1 MPC prediction
+      Enabled: true
+      Line Style: Billboards
+      Line Width: 0.08
+      Color: 255; 255; 0
+      Alpha: 1
+      Buffer Length: 1
+      Topic:
+        Value: /uav1/mpc/prediction
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: uav1 corridor
+      Enabled: false
+      Namespaces: {}
+      Topic:
+        Value: /uav1/mpc/corridor
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: false
+    - Class: rviz_default_plugins/Path
+      Name: solo2 ground truth trail
+      Enabled: true
+      Line Style: Lines
+      Color: 60; 230; 120
+      Alpha: 1
+      Buffer Length: 1
+      Topic:
+        Value: /sim/solo2/gt_path
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: solo2 LiDAR
+      Enabled: true
+      Topic:
+        Value: /solo2/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.06
+      Color Transformer: FlatColor
+      Color: 60; 230; 120
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: uav2 MPC path
+      Enabled: true
+      Line Style: Lines
+      Color: 60; 230; 120
+      Alpha: 0.5
+      Buffer Length: 1
+      Topic:
+        Value: /uav2/mpc/path
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: uav2 MPC prediction
+      Enabled: true
+      Line Style: Billboards
+      Line Width: 0.08
+      Color: 255; 255; 0
+      Alpha: 1
+      Buffer Length: 1
+      Topic:
+        Value: /uav2/mpc/prediction
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: uav2 corridor
+      Enabled: false
+      Namespaces: {}
+      Topic:
+        Value: /uav2/mpc/corridor
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: false
+    - Class: rviz_default_plugins/Path
+      Name: solo3 ground truth trail
+      Enabled: true
+      Line Style: Lines
+      Color: 70; 170; 255
+      Alpha: 1
+      Buffer Length: 1
+      Topic:
+        Value: /sim/solo3/gt_path
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: solo3 LiDAR
+      Enabled: true
+      Topic:
+        Value: /solo3/scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.06
+      Color Transformer: FlatColor
+      Color: 70; 170; 255
+      Decay Time: 0
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: uav3 MPC path
+      Enabled: true
+      Line Style: Lines
+      Color: 70; 170; 255
+      Alpha: 0.5
+      Buffer Length: 1
+      Topic:
+        Value: /uav3/mpc/path
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: uav3 MPC prediction
+      Enabled: true
+      Line Style: Billboards
+      Line Width: 0.08
+      Color: 255; 255; 0
+      Alpha: 1
+      Buffer Length: 1
+      Topic:
+        Value: /uav3/mpc/prediction
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: uav3 corridor
+      Enabled: false
+      Namespaces: {}
+      Topic:
+        Value: /uav3/mpc/corridor
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Value: false
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: world
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 35
+      Focal Point:
+        X: 15
+        Y: 0
+        Z: 0
+      Pitch: 1.1
+      Yaw: 3.6
+      Name: Current View
+      Target Frame: <Fixed Frame>
+Window Geometry:
+  Height: 900
+  Width: 1400

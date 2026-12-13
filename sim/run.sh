@@ -5,7 +5,8 @@
 #   bash sim/run.sh up [--net ideal|field|degraded] [--cpu on|off] [--gui]
 #                      [--uavs 1|3] [--physics gazebo|sitl] [--no-mpc]
 #   bash sim/run.sh check [--uav N]             # Phase 1: MAVLink loop + ArduCopter GUIDED timeouts
-#   bash sim/run.sh scenario [--interactive] [--timeout S]   # virtual pilot + START + PASS/FAIL
+#   bash sim/run.sh scenario [--interactive] [--timeout S] [--bag]   # virtual pilot + START + PASS/FAIL
+#                                               # --bag: rosbag in runs/sim/gcs/bags/ (README)
 #   bash sim/run.sh commander                   # swarm_commander (curses) in the gcs container
 #   bash sim/run.sh status                      # containers, links, RTF
 #   bash sim/run.sh down
@@ -19,7 +20,7 @@ compose() { docker compose --env-file "$here/.env.sim" -f "$here/compose.yml" "$
 set -a; source "$here/.env.sim"; set +a
 state="$repo/runs/sim/.up.env"     # options of the last `up`, reused by scenario/status
 
-usage() { sed -n '2,13p' "$0"; exit 2; }
+usage() { sed -n '2,14p' "$0"; exit 2; }
 
 services() {  # services for N UAVs (gz, solo1..N, gcs + their netem sidecars)
   local list="gz gcs netem-gcs" i
@@ -83,9 +84,40 @@ case "$cmd" in
   scenario)
     [[ -f $state ]] || { echo "run 'sim/run.sh up' first" >&2; exit 1; }
     source "$state"
+    bag=0 rest=()
+    for a in "$@"; do [[ $a == --bag ]] && bag=1 || rest+=("$a"); done
+    if ((bag)); then
+      # Rosbag (sqlite .db3) of the run for RViz/Foxglove replay on another machine:
+      # runs/sim/gcs/bags/sim_<date>_<net>_<cpu>/ (sim/README.md "Ghi bag").
+      # The recorder is one more DDS participant: under field/degraded it adds packets
+      # through netem (the loss model assumes PKT_RATE), so keep it out of matrix cells.
+      name="sim_$(date +%Y%m%d_%H%M%S)_${NET}_${CPU}"
+      topics="/tf /tf_static /sim/obstacles /target/ground_truth /swarm/mission_cmd /swarm/origin"
+      for ((i = 1; i <= UAVS; i++)); do
+        topics+=" /solo$i/scan /solo$i/mode /solo$i/armed /solo$i/rel_alt /solo$i/link_ok"
+        topics+=" /sim/solo$i/ground_truth /sim/solo$i/gt_pose /sim/solo$i/gt_path"
+        for t in pose velocity path prediction corridor trajectory status link_status shared_plan; do
+          topics+=" /uav$i/mpc/$t"
+        done
+      done
+      ((UAVS == 1)) && topics+=" /mpc/status /mpc/link_status"
+      compose exec -d gcs bash -c "source /ros2_ws/install/setup.bash && exec python3 \
+        /sim/scenario/viz_helper.py --uavs $UAVS > /ros2_ws/runs/viz_helper.log 2>&1"
+      compose exec -d gcs bash -c "source /ros2_ws/install/setup.bash && mkdir -p /ros2_ws/runs/bags \
+        && exec ros2 bag record -o /ros2_ws/runs/bags/$name $topics > /ros2_ws/runs/bag_record.log 2>&1"
+      stop_bag() {
+        # SIGINT so the recorder writes metadata.yaml; wait for it before anything else.
+        compose exec -T gcs bash -c "pkill -INT -f 'ros2 bag record'; \
+          for _ in \$(seq 20); do pgrep -f 'ros2 bag record' >/dev/null || break; sleep 0.5; done; \
+          pkill -INT -f viz_helper.py; chown -R $(id -u):$(id -g) /ros2_ws/runs/bags/$name" || true
+        echo "bag: runs/sim/gcs/bags/$name"
+      }
+      trap stop_bag EXIT
+      sleep 3   # recorder subscribed before the scenario starts
+    fi
     compose exec gcs bash -c "source /ros2_ws/install/setup.bash && \
       python3 /sim/scenario/line_avoid.py --uavs $UAVS --gz-ip $GZ_IP --net $NET --cpu $CPU \
-      --min-rtf $SIM_MIN_RTF $*"
+      --min-rtf $SIM_MIN_RTF ${rest[*]:-}"
     ;;
 
   check)

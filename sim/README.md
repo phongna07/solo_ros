@@ -29,6 +29,7 @@ bash sim/run.sh up [--uavs 1|3] [--net ideal|field|degraded] [--cpu on|off] [--g
 bash sim/run.sh status            # container, link, controller, tần số scan, RTF (đừng gọi ngay trước scenario, xem 4.1)
 bash sim/run.sh scenario          # pilot ảo + START + chấm điểm -> RESULT: OK/FAILED/INVALID
 bash sim/run.sh scenario --interactive   # chỉ cất cánh + giữ cần; sau đó tự bấm trong commander
+bash sim/run.sh scenario --bag    # như trên + ghi rosbag để xem lại (mục 2.1)
 bash sim/run.sh commander         # swarm_commander (curses) trên gcs: G, p 30,0 Enter, m, SPACE
 bash sim/run.sh check [--uav N]   # Phase 1: vòng MAVLink + timeout GUIDED của FC
 bash sim/run.sh down
@@ -48,6 +49,72 @@ qua SITL serial1, RC override giữ cần giữa). Commander gửi STOP+GUIDED, 
 cách giữa UAV ≥ 1 m (3D, ground truth), cách mặt trụ ≥ 0,5 m. RTF < `SIM_MIN_RTF` (0,80, xem mục 4) thì INVALID. Thời gian tới đích và
 timeout 120 s tính theo **thời gian mô phỏng** (`/sim/clock`).
 
+### 2.1 Ghi bag và xem lại trên máy cá nhân
+
+Server chỉ có SSH, nên GUI xem bằng cách ghi rosbag trên server rồi phát lại trên laptop. Các run
+trước đây **không** có bag (chỉ có log jsonl), cần chạy lại với `--bag`.
+
+**1. Ghi trên server**
+
+```bash
+bash sim/run.sh up --uavs 3 --net ideal
+bash sim/run.sh scenario --bag    # -> bag: runs/sim/gcs/bags/sim_<ngày_giờ>_<net>_<cpu>
+bash sim/run.sh down
+```
+
+`--bag` chạy hai tiến trình trong container gcs, cả hai tự dừng khi scenario kết thúc, kể cả khi lỗi:
+- `ros2 bag record`, định dạng sqlite `.db3`. Image không có plugin mcap.
+- `scenario/viz_helper.py`, chỉ phục vụ hiển thị, stack không dùng. Nó phát:
+  - `/sim/obstacles`: trụ, vùng đích bán kính 3 m, biên field.
+  - TF tĩnh `soloN/base_link → soloN/lidar_link`, để đặt scan vào đúng vị trí.
+  - `/sim/soloN/gt_pose` và `/sim/soloN/gt_path`: ground truth Gazebo, đóng lại stamp theo giờ thực trong frame `world`.
+    `/sim/soloN/ground_truth` gốc mang stamp thời gian mô phỏng nên RViz bỏ qua khi phát lại. Topic gốc vẫn được ghi để vẽ đồ thị.
+
+Bag 3 UAV khoảng 0,5 MB/s, tức khoảng 45 MB cho một run 80 s. Bag có:
+- TF, LiDAR 3 UAV.
+- `/uavN/mpc/{pose,velocity,path,prediction,corridor,trajectory,status,link_status,shared_plan}`.
+- Mode, armed, rel_alt, link_ok, goal, `/swarm/mission_cmd`.
+
+Không ghi `/sim/clock` và topic kiểu `mavros_msgs`.
+
+Không dùng `--bag` khi đo ma trận với `field`/`degraded`. Recorder là thêm một participant DDS, làm tăng số gói đi qua netem. Mô hình mất gói được hiệu chỉnh theo `PKT_RATE` (mục 4), nên khi có recorder burst sẽ lệch. Với `ideal` thì không ảnh hưởng.
+
+**2. Tải về laptop** (Linux/macOS, hoặc PowerShell trên Windows 10+ đều có `scp`):
+
+```bash
+scp -r <user>@<server>:~/phongna/solo_ros/runs/sim/gcs/bags/sim_<ngày_giờ>_ideal_off .
+# hoặc rsync -av --partial <user>@<server>:~/phongna/solo_ros/runs/sim/gcs/bags/ ./bags/
+```
+
+**3a. Xem bằng Foxglove** ([foxglove.dev](https://foxglove.dev), có bản desktop cho mọi OS):
+- Mở file `.db3` (Open local file). Chưa thử trên máy thật.
+- File `.db3` không chứa định nghĩa message, nên Foxglove chỉ giải mã được kiểu chuẩn. Bag chỉ có kiểu chuẩn: std/geometry/sensor/nav/visualization/tf2/trajectory_msgs.
+- Nếu Foxglove báo lỗi với `.db3`: trên máy có ROS 2 Humble, cài `ros-humble-rosbag2-storage-mcap` rồi `ros2 bag convert` sang mcap.
+- Dùng panel 3D, fixed frame `world`, bật `/sim/obstacles`, `/sim/soloN/gt_path`, `/soloN/scan`, `/uavN/mpc/prediction`.
+- Dùng panel Plot cho `/sim/soloN/gt_pose` hoặc `/uavN/mpc/velocity`.
+
+**3b. Xem bằng RViz** (laptop Linux có X11, cần ROS 2 Humble hoặc Docker):
+
+```bash
+bash sim/tools/play_sim_bag.sh ./sim_<ngày_giờ>_ideal_off [rate]   # vd. rate 2 = nhanh gấp đôi, lặp vô hạn
+```
+
+- Có `/opt/ros/humble`: chạy `rviz2` trực tiếp.
+- Không có: tự build image `solo_viz` từ `docker/Dockerfile.viz`. Lần đầu mất khoảng 3 phút.
+- Domain 88, chỉ localhost, nên không lẫn với đội bay thật.
+- Cấu hình `sim/rviz/sim.rviz`:
+  - Màu: solo1 đỏ, solo2 xanh lá, solo3 xanh dương.
+  - Vết ground truth: màu đậm.
+  - Đường plan: mờ.
+  - Dự đoán MPC: vàng.
+  - Corridor tắt sẵn.
+- Script cần repo trên laptop, chỉ dùng `sim/rviz/` và `docker/`.
+- Đã thử trên server với Xvfb và bag 3 UAV (2026-12-13), hiển thị đủ. Bag 1 UAV chưa thử.
+
+Cách khác:
+- `ssh -X` chạy RViz từ xa: rất chậm vì OpenGL.
+- Xem lại state Gazebo (`gz sim` record/playback): cần Gazebo Harmonic và model trên laptop. Chưa làm.
+
 ## 3. Cấu trúc
 
 | Đường dẫn | Vai trò |
@@ -57,10 +124,11 @@ timeout 120 s tính theo **thời gian mô phỏng** (`/sim/clock`).
 | `solo_start.sh` | tiến trình chính của container Pi: autostart.sh + solo.launch.py |
 | `config/` | fleet/field/settings cho sim (`base:` swarm_setpoint.yaml), param SITL |
 | `gz/` | Dockerfile (SITL, Gazebo), start.sh, world `line_2obs`, model `quad_lidar`, scan_restamp |
-| `scenario/` | pilot.py, line_avoid.py, metrics.py, status.py, mavlink_check.py |
+| `scenario/` | pilot.py, line_avoid.py, metrics.py, status.py, mavlink_check.py, viz_helper.py (`--bag`) |
 | `netem/` | sidecar netem: apply.sh và profile ideal/field/degraded |
 | `tests/` | hồi quy audit 3.1 ở mức solver |
-| `tools/` | lock x86, kiểm DDS peers, ma trận Phase 4 |
+| `tools/` | lock x86, kiểm DDS peers, ma trận Phase 4, play_sim_bag.sh (phát lại bag trên laptop) |
+| `rviz/sim.rviz` | cấu hình RViz cho bag sim |
 | `locks/mpc-py310-x86_64.lock` | cùng phiên bản với lock aarch64 (`tools/make_x86_lock.sh --check`) |
 
 ## 4. Kết quả và phát hiện (2026-12-13)
