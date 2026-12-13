@@ -84,7 +84,8 @@ case "$cmd" in
     [[ -f $state ]] || { echo "run 'sim/run.sh up' first" >&2; exit 1; }
     source "$state"
     compose exec gcs bash -c "source /ros2_ws/install/setup.bash && \
-      python3 /sim/scenario/line_avoid.py --uavs $UAVS --gz-ip $GZ_IP --net $NET --cpu $CPU $*"
+      python3 /sim/scenario/line_avoid.py --uavs $UAVS --gz-ip $GZ_IP --net $NET --cpu $CPU \
+      --min-rtf $SIM_MIN_RTF $*"
     ;;
 
   check)

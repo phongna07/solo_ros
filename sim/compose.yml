@@ -201,21 +201,22 @@ services:
       NET_PROFILE: ${NET_PROFILE:-ideal}
       DDS_PEERS: ${GCS_IP} ${SOLO1_IP} ${SOLO2_IP} ${SOLO3_IP}
       SELF_IP: ${GCS_IP}
+      PKT_RATE: ${GCS_PKT_RATE}
   netem-solo1:
     <<: *netem
     network_mode: "service:solo1"
     depends_on: [solo1]
-    environment: {<<: *netem-env, SELF_IP: "${SOLO1_IP}"}
+    environment: {<<: *netem-env, SELF_IP: "${SOLO1_IP}", PKT_RATE: "${SOLO_PKT_RATE}"}
   netem-solo2:
     <<: *netem
     network_mode: "service:solo2"
     depends_on: [solo2]
-    environment: {<<: *netem-env, SELF_IP: "${SOLO2_IP}"}
+    environment: {<<: *netem-env, SELF_IP: "${SOLO2_IP}", PKT_RATE: "${SOLO_PKT_RATE}"}
   netem-solo3:
     <<: *netem
     network_mode: "service:solo3"
     depends_on: [solo3]
-    environment: {<<: *netem-env, SELF_IP: "${SOLO3_IP}"}
+    environment: {<<: *netem-env, SELF_IP: "${SOLO3_IP}", PKT_RATE: "${SOLO_PKT_RATE}"}
 
 networks:
   simnet:

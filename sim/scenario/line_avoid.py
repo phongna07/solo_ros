@@ -10,7 +10,8 @@
    p 30,0 (world goal on /target/ground_truth), m (START on /swarm/mission_cmd once
    swarm_gate.preflight reports ALL READY). One UAV: GUIDED, goal, /mpc/enable (mpc_setpoint flow).
    --interactive stops after step 2: run `sim/run.sh commander` and press the keys yourself.
-4. Metrics from Gazebo ground truth (metrics.py); RESULT: OK / FAILED / INVALID (RTF < 0.95).
+4. Metrics from Gazebo ground truth (metrics.py); RESULT: OK / FAILED / INVALID (RTF < --min-rtf).
+   Arrival times and --timeout are simulated seconds (/sim/clock).
    Summary: runs/sim/gcs/scenario/<date_time>.json
 """
 import argparse
@@ -30,6 +31,8 @@ from std_srvs.srv import SetBool
 
 from metrics import MIN_RTF, Metrics
 from pilot import Pilot
+
+START_ATTEMPTS = 3
 
 CONFIG = "/sim/config"
 ALTITUDES = (2.0, 2.7, 3.4)
@@ -70,7 +73,12 @@ class Observer:
         self.ground_truth_seen = True
         if self.metrics:
             p = msg.pose.position
-            self.metrics.pose(name, time.time(), p.x, p.y, p.z)
+            # Gazebo stamps the pose with sim time; anything else (unset, wall) via /sim/clock.
+            t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            if not 0.0 < t < 1e8:
+                t = self.metrics.sim_at(time.time())
+            if t is not None:
+                self.metrics.pose(name, t, p.x, p.y, p.z)
 
     def on_status(self, uav, name, msg):
         try:
@@ -86,9 +94,7 @@ class Observer:
 
     def clock(self, msg):
         wall, sim = time.time(), msg.clock.sec + msg.clock.nanosec * 1e-9
-        self.clock_samples.append((wall, sim))
-        if self.metrics:
-            self.metrics.sim_clock(wall, sim)
+        self.clock_samples.append((wall, sim))     # shared with Metrics
 
     def rtf(self, since=0.0):
         window = [(w, s) for w, s in self.clock_samples if w >= since]
@@ -119,6 +125,7 @@ class Scenario:
             self.node.create_subscription(String, "/mpc/link_status",
                                           lambda m: self.links.update(uav1=json.loads(m.data)), 10)
         self.pilots = []
+        self.start_attempts = 1
 
     def spin(self, seconds):
         end = time.monotonic() + seconds
@@ -174,9 +181,17 @@ class Scenario:
         def all_guided():
             return all(self.links.get(u, {}).get("mode") == "GUIDED" for u in self.uav_names())
 
-        for _ in range(3):
+        from solo_bridge.swarm_gate import airborne
+
+        def all_green():
+            # What the operator sees before pressing G: every link fresh, armed, airborne.
+            timeout = c.args.settings_data["state_timeout_sim"]
+            return all(airborne(c.links.get(n, {}), c.now(), timeout) for n in c.args.names)
+
+        for _ in range(5):
             self.wait(lambda: all(cl.service_is_ready() for cl in c.mode_clients.values())
                       and len(c.mode_clients) == self.uavs, 20, "bridge set_mode services")
+            self.wait(all_green, 30, "every link fresh and airborne")
             c.key(ord("G"))
             log(f"G: {c.notice}")
             if self.wait(all_guided, 8, "GUIDED on every UAV"):
@@ -195,18 +210,26 @@ class Scenario:
             issues = c.gate(c.now())
             return not issues
 
-        if not self.wait(ready, 90, "ALL READY", every=5.0):
-            raise RuntimeError(f"START gated: {issues}")
-        log("ALL READY -> m (START)")
-        c.key(ord("m"))
-        t_start = c.start
-        if t_start is None:
-            raise RuntimeError(c.notice)
-        self.wait(lambda: c.start is None, 3, "START confirmation")
-        log(c.notice)
-        if "confirmed" not in c.notice:
-            raise RuntimeError(c.notice)
-        return t_start
+        # Like an operator: press m again when START is cancelled or unconfirmed (lossy link).
+        for attempt in range(1, START_ATTEMPTS + 1):
+            if not self.wait(ready, 90, "ALL READY", every=5.0):
+                raise RuntimeError(f"START gated: {issues}")
+            log(f"ALL READY -> m (START, attempt {attempt})")
+            c.key(ord("m"))
+            t_start = c.start
+            if t_start is None:
+                log(f"START refused: {c.notice}")
+                continue
+            self.wait(lambda: c.start is None, 3, "START confirmation")
+            log(c.notice)
+            if "confirmed" in c.notice:
+                self.start_attempts = attempt
+                return t_start
+            if any(link.get("enabled") for link in self.links.values()):
+                # Partial handover: stop every UAV before trying again.
+                c.stop("scenario: partial START")
+                self.spin(2.0)
+        raise RuntimeError(f"START not confirmed in {START_ATTEMPTS} attempts: {c.notice}")
 
     def start_single(self):
         from solo_interfaces.srv import SetMode
@@ -266,8 +289,8 @@ class Scenario:
         self.spin(seconds)
         rtf = self.observer.rtf(t0)
         log(f"pre-flight RTF over {seconds:.0f} s: {rtf if rtf is None else round(rtf, 3)}")
-        if rtf is None or rtf < MIN_RTF:
-            text = f"pre-flight RTF {rtf if rtf is None else round(rtf, 3)} < {MIN_RTF}"
+        if rtf is None or rtf < self.opts.min_rtf:
+            text = f"pre-flight RTF {rtf if rtf is None else round(rtf, 3)} < {self.opts.min_rtf}"
             if self.opts.interactive:          # not scored: warn and fly anyway
                 log(f"WARNING: {text}")
                 return
@@ -275,7 +298,8 @@ class Scenario:
 
     def run(self):
         summary = {"uavs": self.uavs, "net": self.opts.net, "cpu": self.opts.cpu,
-                   "goal": self.opts.goal, "timeout_s": self.opts.timeout}
+                   "goal": self.opts.goal, "timeout_s": self.opts.timeout,
+                   "min_rtf": self.opts.min_rtf}
         t_run = time.time()
         try:
             self.origin()
@@ -293,9 +317,13 @@ class Scenario:
             if not self.observer.ground_truth_seen:
                 self.wait(lambda: self.observer.ground_truth_seen, 10, "Gazebo ground truth")
             t_start = self.start_swarm() if self.uavs > 1 else self.start_single()
-            metrics = Metrics(self.names, self.opts.goal, t_start)
+            summary["start_attempts"] = self.start_attempts
+            metrics = Metrics(self.names, self.opts.goal, t_start, self.observer.clock_samples,
+                              self.opts.min_rtf)
             self.observer.metrics = metrics
-            self.wait(metrics.done, self.opts.timeout + max(0.0, t_start - time.time()),
+            # The timeout is in simulated seconds; the wall budget allows for the slowest valid RTF.
+            self.wait(lambda: metrics.done() or (metrics.elapsed_sim() or 0.0) > self.opts.timeout,
+                      self.opts.timeout / self.opts.min_rtf + max(0.0, t_start - time.time()) + 5.0,
                       "arrival of every UAV", every=10.0)
             self.spin(1.0)
             summary.update(metrics.summary(self.opts.timeout))
@@ -305,9 +333,9 @@ class Scenario:
             # says nothing about the controller: such a run is INVALID, not FAILED.
             rtf = self.observer.rtf(t_run)
             summary["rtf"] = None if rtf is None else round(rtf, 3)
-            if rtf is None or rtf < MIN_RTF:
+            if rtf is None or rtf < self.opts.min_rtf:
                 summary["result"] = "INVALID"
-                summary["failures"].insert(0, f"Gazebo RTF over the run {summary['rtf']} < {MIN_RTF}")
+                summary["failures"].insert(0, f"Gazebo RTF over the run {summary['rtf']} < {self.opts.min_rtf}")
         finally:
             self.observer.metrics = None        # landing is not part of the scored run
             self.stop()
@@ -334,7 +362,9 @@ def main():
     parser.add_argument("--net", default="ideal")
     parser.add_argument("--cpu", default="off")
     parser.add_argument("--goal", type=lambda s: [float(v) for v in s.split(",")], default=[30.0, 0.0])
-    parser.add_argument("--timeout", type=float, default=120.0)
+    parser.add_argument("--timeout", type=float, default=120.0, help="simulated seconds")
+    parser.add_argument("--min-rtf", type=float, default=MIN_RTF,
+                        help=f"below this Gazebo RTF a run is INVALID (default {MIN_RTF}; sim_plan: 0.95)")
     parser.add_argument("--interactive", action="store_true")
     opts = parser.parse_args()
     scenario = Scenario(opts)

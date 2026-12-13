@@ -38,7 +38,7 @@ bash "$here/run.sh" down >/dev/null 2>&1
 python3 - "$out" "${files[@]}" <<'PY'
 import json, sys
 out, files = sys.argv[1], sys.argv[2:]
-rows = ["| net | cpu | result | arrival s (solo1/2/3) | min UAV dist m | min pillar m | stop/failed cycles | RTF | failures |",
+rows = ["| net | cpu | result | arrival sim s (solo1/2/3) | min UAV dist m | min pillar m | stop/failed cycles | RTF | failures |",
         "|---|---|---|---|---|---|---|---|---|"]
 for f in files:
     s = json.load(open(f))

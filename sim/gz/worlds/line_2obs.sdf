@@ -8,11 +8,11 @@
          (SCHED_LOOP_RATE 400, as on the Solo). Measured on the lab PC (2026-12-13); the gz main
          loop costs about 1.4 ms wall per step with 3 UAVs, with or without gpu_lidar:
            1 ms     RTF 0.73   FC ok
-           1.25 ms  RTF 0.89   FC ok (1 UAV checked)   <- chosen: 3-UAV runs are INVALID here
+           1.25 ms  RTF 0.89   FC ok   <- chosen (RTF 1.0 once airborne; SIM_MIN_RTF 0.80)
            1.5 ms   RTF 1.00   FC: "GPS 1: not healthy" at arming, flights complete
            2 ms     -          FC ~333 Hz, "Main loop slow", arming refused
            2.5 ms   RTF 1.00   FC ~287 Hz, "Main loop slow", slow velocity tracking
-         Empirical; no full explanation yet. line_avoid marks a run INVALID on RTF < 0.95 or on
+         Empirical; no full explanation yet. line_avoid marks a run INVALID on RTF < SIM_MIN_RTF or on
          these FC messages (pilot.SIM_FAULTS). 1 UAV keeps RTF 1.0 at 1 ms. -->
     <physics name="1_25ms" type="ignore">
       <max_step_size>0.00125</max_step_size>

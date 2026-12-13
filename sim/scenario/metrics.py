@@ -1,7 +1,10 @@
 """Scenario metrics from Gazebo ground truth, independent of the flight stack (no ROS imports).
 
-Fed with wall-clock samples of the model poses, controller status records and simulation clock.
+Times are scored in simulated seconds: with RTF < 1 the vehicles cover the same distance in more
+wall time, so arrival and the timeout are measured on /sim/clock. Poses carry their Gazebo (sim)
+stamp; START and controller records carry wall time and are mapped through the clock samples.
 """
+import bisect
 import math
 
 PILLARS = ((10.0, 0.0), (20.0, 1.5))   # sim/gz/worlds/line_2obs.sdf
@@ -13,14 +16,18 @@ MOVING_SPEED = 0.2                     # m/s: "started moving" after START
 MIN_UAV_DISTANCE = 1.0
 MIN_PILLAR_CLEARANCE = 0.5
 GOAL_RADIUS = 3.0
-MIN_RTF = 0.95
+# sim_plan asks for RTF >= 0.95. Lowered to 0.80 by the user's decision (2026-12-13): 3 UAVs reach
+# only ~0.87-0.89 on the lab PC at the 1.25 ms step (sim/README.md). Override: run.sh SIM_MIN_RTF.
+MIN_RTF = 0.80
 
 
 class Metrics:
-    def __init__(self, names, goal, start_wall):
+    def __init__(self, names, goal, start_wall, clock, min_rtf=MIN_RTF):
         self.names = list(names)
         self.goal = goal
-        self.start = start_wall
+        self.start = start_wall        # wall time of START (commander t_start)
+        self.start_sim = None          # its simulated time, once /sim/clock has passed it
+        self.min_rtf = min_rtf
         self.last = {}                 # name -> (t, x, y, z)
         self.speed = {n: 0.0 for n in names}
         self.moving_at = {}
@@ -32,9 +39,35 @@ class Metrics:
         self.failed_cycles = {n: 0 for n in names}
         self.cycles = {n: 0 for n in names}
         self.seen_cycles = set()
-        self.clock = []                # (wall, sim) pairs
+        self.clock = clock             # (wall, sim) pairs, shared with the observer, wall-ordered
+
+    def sim_at(self, wall):
+        """Simulated time at a wall instant, interpolated between /sim/clock samples."""
+        c = self.clock
+        if not c:
+            return None
+        i = bisect.bisect_left(c, (wall, -math.inf))
+        if i == 0:
+            return c[0][1] - (c[0][0] - wall)
+        if i == len(c):
+            (w0, s0), (w1, s1) = c[max(0, i - 2)], c[i - 1]
+            rate = (s1 - s0) / (w1 - w0) if w1 > w0 else 1.0
+            return s1 + (wall - w1) * rate
+        (w0, s0), (w1, s1) = c[i - 1], c[i]
+        return s0 + (s1 - s0) * (wall - w0) / (w1 - w0) if w1 > w0 else s1
+
+    def started(self):
+        """Simulated START time, fixed once the clock has run past the wall START."""
+        if self.start_sim is None and self.clock and self.clock[-1][0] >= self.start:
+            self.start_sim = self.sim_at(self.start)
+        return self.start_sim
+
+    def elapsed_sim(self):
+        start = self.started()
+        return None if start is None else self.clock[-1][1] - start
 
     def pose(self, name, t, x, y, z):
+        """Ground-truth pose; t = simulated time (Gazebo stamp)."""
         if name not in self.speed:
             return
         old = self.last.get(name)
@@ -44,7 +77,8 @@ class Metrics:
         elif not old:
             self.last[name] = (t, x, y, z)
         self.positions[name] = (x, y, z)
-        if t < self.start:
+        start = self.started()
+        if start is None or t < start:
             return
         if name not in self.moving_at and self.speed[name] > MOVING_SPEED:
             self.moving_at[name] = t
@@ -76,9 +110,6 @@ class Metrics:
         elif record.get("reason") != "ready" or not vehicle.get("nominal_ok"):
             self.failed_cycles[name] += 1
 
-    def sim_clock(self, wall, sim):
-        self.clock.append((wall, sim))
-
     def rtf(self):
         window = [(w, s) for w, s in self.clock if w >= self.start]
         if len(window) < 2 or window[-1][0] - window[0][0] < 1.0:
@@ -90,8 +121,9 @@ class Metrics:
 
     def summary(self, timeout):
         rtf = self.rtf()
-        arrival = {n: round(self.arrived_at[n] - self.start, 1) for n in self.arrived_at}
-        moving = {n: round(self.moving_at[n] - self.start, 2) for n in self.moving_at}
+        start = self.started() or 0.0
+        arrival = {n: round(self.arrived_at[n] - start, 1) for n in self.arrived_at}
+        moving = {n: round(self.moving_at[n] - start, 2) for n in self.moving_at}
         skew = (max(moving.values()) - min(moving.values())) if len(moving) == len(self.names) else None
         failures = []
         if self.min_pair[0] < MIN_UAV_DISTANCE and len(self.names) > 1:
@@ -100,10 +132,10 @@ class Metrics:
             failures.append(f"pillar clearance {self.min_clearance[0]:.2f} m < {MIN_PILLAR_CLEARANCE}")
         late = [n for n in self.names if n not in arrival or arrival[n] > timeout]
         if late:
-            failures.append(f"not within {GOAL_RADIUS} m of the goal in {timeout:.0f} s: {', '.join(late)}")
-        if rtf is None or rtf < MIN_RTF:
+            failures.append(f"not within {GOAL_RADIUS} m of the goal in {timeout:.0f} sim s: {', '.join(late)}")
+        if rtf is None or rtf < self.min_rtf:
             result = "INVALID"
-            failures.insert(0, f"Gazebo RTF {rtf if rtf is None else round(rtf, 3)} < {MIN_RTF}")
+            failures.insert(0, f"Gazebo RTF {rtf if rtf is None else round(rtf, 3)} < {self.min_rtf}")
         else:
             result = "FAILED" if failures else "OK"
         return {
@@ -121,4 +153,6 @@ class Metrics:
             "failed_cycles": dict(self.failed_cycles),
             "controller_cycles": dict(self.cycles),
             "rtf": None if rtf is None else round(rtf, 3),
+            "min_rtf": self.min_rtf,
+            "time_base": "sim",
         }

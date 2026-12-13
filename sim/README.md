@@ -45,7 +45,8 @@ bash sim/tools/matrix.sh          # ma trận 3 profile mạng x CPU on/off -> r
 Kịch bản `line_avoid`: xuất phát (0,−3), (0,0), (0,3), cất cánh 2,0/2,7/3,4 m rồi LOITER (pilot ảo
 qua SITL serial1, RC override giữ cần giữa). Commander gửi STOP+GUIDED, đích (30, 0), START khi
 `swarm_gate.preflight` báo ALL READY. Đạt khi mọi UAV vào bán kính 3 m quanh đích trong 120 s, khoảng
-cách giữa UAV ≥ 1 m (3D, ground truth), cách mặt trụ ≥ 0,5 m. RTF < 0,95 thì INVALID.
+cách giữa UAV ≥ 1 m (3D, ground truth), cách mặt trụ ≥ 0,5 m. RTF < `SIM_MIN_RTF` (0,80, xem mục 4) thì INVALID. Thời gian tới đích và
+timeout 120 s tính theo **thời gian mô phỏng** (`/sim/clock`).
 
 ## 3. Cấu trúc
 
@@ -90,23 +91,39 @@ khác máy thấy nhau, như audit. Với 32 thấy đủ 64/64. Image sim chạ
   | bước | RTF 3 UAV | FC | ghi chú |
   |---|---|---|---|
   | 1 ms | 0,73 | đúng | luồng chính gz 93 % một lõi |
-  | **1,25 ms** | **0,89** | **đúng (chỉ đo với 1 UAV)** | **đang dùng**; 3 UAV bị INVALID |
+  | **1,25 ms** | **0,89 khi đứng đất, 1,00 khi bay** | **đúng** | **đang dùng** |
   | 1,5 ms | 1,00 | "GPS 1: not healthy" khi arm | bay hết nhiệm vụ bình thường |
   | 2 ms | – | ~333 Hz, "Main loop slow" | FC từ chối arm |
   | 2,5 ms | 1,00 | ~287 Hz, "Main loop slow" | bám vận tốc kém, link lost |
 
-  - **Trên máy lab, 3 UAV không thể đồng thời có RTF ≥ 0,95 và FC đúng.** Chọn 1,25 ms để FC luôn
-    đúng; mọi lần chạy 3 UAV sẽ bị probe RTF đánh INVALID. Muốn chạy hợp lệ cần máy có lõi đơn nhanh
-    hơn khoảng 7 % (RTF 0,95 ở 1,25 ms; khoảng 13 % để đạt RTF 1,0). Một cách khác là chấp nhận ngưỡng RTF thấp hơn, nhưng đó là quyết định thay
-    đổi plan.
-  - Phương án thứ ba là đổi `max_step_size` thành 0.0015: RTF 1,0, bay bình thường, nhưng mọi FC báo
-    "GPS 1: not healthy" khi arm. Vì vậy `line_avoid` sẽ đánh INVALID; nếu chấp nhận thì bỏ chuỗi này
-    khỏi `pilot.SIM_FAULTS`.
+  - Trên máy lab, 3 UAV không thể đồng thời có RTF ≥ 0,95 (ngưỡng của plan) và FC đúng.
+  - **Quyết định 2026-12-13: hạ ngưỡng RTF xuống 0,80** (`SIM_MIN_RTF` trong `.env.sim`, tham số
+    `--min-rtf` của `line_avoid`).
+    - Ở 1,25 ms, RTF đứng đất là 0,87–0,90; profile degraded có thể bớt thêm 0,02–0,03.
+    - Khi bay, RTF lên 1,00, có lẽ vì hết va chạm với mặt đất.
+    - Trên máy nhanh hơn khoảng 7 %, nên đặt lại 0,95.
+  - **Thời gian được chỉnh cho RTF < 1:**
+    - Thời gian tới đích, `moving_after_start_s` và `--timeout` tính theo giây mô phỏng. Pose lấy
+      stamp của Gazebo; START (giờ thực) được đổi sang giờ mô phỏng qua các mẫu `/sim/clock`.
+    - Thời gian chờ thực được nới thành `timeout / min_rtf`.
+  - **Thời gian giữ nguyên, có chủ ý:**
+    - Mọi timeout của stack (`*_sim`, `*_wall`, `link_timeout_wall`), `control_period`, quota CPU
+      và netem. Chúng chạy theo đồng hồ thực (`use_sim_time false`), cả trên Pi lẫn trong sim, và
+      là thứ đang được kiểm tra. Đổi chúng trong `sim_settings.yaml` là kiểm tra một cấu hình khác
+      cấu hình bay thật.
+    - Chỉ luồng của FC/GPS/LiDAR chậm theo RTF. Ở RTF 0,8, khoảng cách heartbeat thành 1,25 s
+      (bridge cho 3 s), vị trí ~10 Hz (bridge cho 1 s), scan 8 Hz (`sensor_timeout_sim` 0,5 s).
+      `link_ok` do bridge phát theo timer thực 1 Hz. Mọi khoảng đều còn dư.
+    - Hệ quả: khi RTF < 1, controller có nhiều chu kỳ hơn trên mỗi giây mô phỏng (thời gian tính
+      toán và trễ mạng cũng ngắn hơn tương ứng). Điều này hơi có lợi cho controller.
+  - Phương án khác là `max_step_size` 0.0015: RTF 1,0, bay bình thường, nhưng mọi FC báo
+    "GPS 1: not healthy" khi arm, nên `line_avoid` đánh INVALID (`pilot.SIM_FAULTS`).
   - Kết quả 1 UAV ở 2,5 ms (2 lần FAILED: bò chậm, sát trụ 2) là **artifact của sim** (FC ~287 Hz),
     không phải hành vi controller.
 - `line_avoid` đánh dấu INVALID khi:
-  - RTF đo 10 s trước khi cất cánh < 0,95;
-  - lỗi ở bước chuẩn bị (link, GUIDED…) mà RTF cả lần chạy < 0,95;
+  - RTF đo 10 s trước khi cất cánh < `min_rtf`;
+  - RTF trong lúc chấm điểm < `min_rtf`;
+  - lỗi ở bước chuẩn bị (link, GUIDED…) mà RTF cả lần chạy < `min_rtf`;
   - bất kỳ FC nào báo "Main loop slow" hoặc "GPS 1: not healthy" (`pilot.SIM_FAULTS`).
 - 1 UAV (0,0) → (30,0), RTF 1,0, FC đúng: **OK** cả 3 lần.
   - 1 ms: tới đích sau 57 s và 78 s, cách trụ tối thiểu 3,9 m và 5,2 m.
@@ -125,8 +142,13 @@ khác máy thấy nhau, như audit. Với 32 thấy đủ 64/64. Image sim chạ
   (`hold_altitude` 2,00/2,70/3,43 m trong solo_link.jsonl), vì swarm_setpoint đặt
   `enable_altitude_range: [0.5, 6.0]`. `flight_altitude: 3` chỉ dùng khi không có dải này. Hệ quả:
   các tầng khác nhau được giữ trong suốt nhiệm vụ.
-- **Chưa có lần chạy 3 UAV nào hợp lệ hoàn toàn** (xem bảng bước vật lý). Các lần đã bay hết nhiệm
-  vụ đều FAILED:
+- Lần chạy 3 UAV hợp lệ đầu tiên (1,25 ms, ideal, CPU off; RTF 0,895 trước khi bay, 1,00 khi
+  bay; FC sạch): **FAILED**.
+  - solo1 tới đích sau 50 s, solo2 sau 86,6 s (giây mô phỏng).
+  - solo3 xuất phát ở y = +3 nhưng chạy sang tận (6,1, −11,3), ra ngoài sân, và bị
+    `outside_geofence` giữ lại.
+  - Khoảng cách UAV nhỏ nhất 1,085 m, cách trụ tối thiểu 2,77 m, 0 chu kỳ nhánh dừng, 0 chu kỳ lỗi.
+- Các lần trước đó chưa hợp lệ hoàn toàn (xem bảng bước vật lý). Những lần đã bay hết nhiệm vụ:
 
   | bước | RTF | khoảng cách UAV nhỏ nhất | UAV không tới đích |
   |---|---|---|---|
@@ -143,17 +165,35 @@ khác máy thấy nhau, như audit. Với 32 thấy đủ 64/64. Image sim chạ
     muốn quay lại còn solo_link không gửi lệnh ngoài geofence.
   - Hai lần ở 1 ms có khoảng cách < 1 m, dưới ngưỡng đạt. Điều này khớp hướng với audit 3.1: nhánh
     dừng không giữ được 1 m (`tests/test_audit_3_1.py`).
-  - Đây là phát hiện về controller, cần xác nhận lại bằng lần chạy hợp lệ. Sim không chỉnh controller.
+  - Hiện tượng bị đẩy ra ngoài sân đã lặp lại trong lần chạy hợp lệ (solo3 ở trên). Đây là phát
+    hiện về controller; sim không chỉnh controller.
 - `moving_onset_spread_s` (3–5 s) là độ lệch thời điểm bắt đầu chạy > 0,2 m/s. Nó gồm cả phản
   ứng của controller, không phải độ lệch START. START tự nó được xác nhận cùng `t_start` trên cả 3
   link.
 
 **Phase 4, mạng và CPU.**
-- netem chỉ áp lên traffic tới .100–.103. Profile `field` đo được: RTT ping solo1→solo2 trung bình
-  11,6 ms (max 49 ms), tới gz 0,013 ms. solo1 gửi khoảng 200 gói/s DDS qua netem (27 907 gói, mất
-  2 %), xác nhận DDS giữa các container đi qua UDP/eth0 (`ipc: private` chặn SHM).
-- Mất gói Gilbert–Elliott tính theo gói, không theo thời gian. Burst trung bình 60 gói ≈ 0,3 s ở
-  200 gói/s (mọi peer cùng mất, giống Wi-Fi của máy gửi bị rớt).
+- netem chỉ áp lên traffic tới .100–.103. Với profile `field`, RTT ping solo1→solo2 trung bình
+  11,6 ms (max 49 ms), tới gz 0,013 ms. DDS giữa các container đi qua UDP/eth0 (`ipc: private`
+  chặn SHM).
+- **Hiệu chỉnh lại mất gói (2026-12-13).** Profile giờ khai báo theo thời gian: `DELAY`, `LOSS_PCT`,
+  `GAP_S`. `apply.sh` đổi chúng thành tham số Gilbert–Elliott p/r theo tốc độ gói của từng container
+  (`GCS_PKT_RATE`, `SOLO_PKT_RATE` trong `.env.sim`).
+  - Bản đầu cố định p/r cho 200 gói/s. Thực tế khi 3 controller chạy, mỗi solo gửi khoảng 3 200 gói/s
+    và gcs khoảng 1 000 gói/s. Vì vậy cứ khoảng 2 s lại có một đợt mất gói, gấp khoảng 15 lần đo
+    thực địa.
+  - field: mất 1 % theo đợt ~0,3 s, khoảng 30 s một đợt, đúng như audit (mất ~1 %, khoảng trống
+    dài nhất 321 ms trong 40 s, đo trên stream best-effort).
+  - degraded: mất 5 % theo đợt ~0,5 s, khoảng 10 s một đợt (không lấy từ phép đo).
+- **Phát hiện: một đợt mất gói 0,3 s làm topic reliable của stack đứng 1,7–2,4 s** (đo
+  `/uavN/mpc/link_status` tại gcs khi đang treo). Với degraded, khoảng đứng lên tới 5–8 s.
+  - Đây là cơ chế phục hồi của DDS reliable: chờ heartbeat/NACK sau khi mất gói. Pi thật cũng chịu
+    như vậy, không phải lỗi sim.
+  - Các cổng độ tươi 0,5 s (`state_timeout_sim`, `command_timeout_sim`) cần mọi link và controller
+    cùng tươi một lúc. Vì vậy G/START khó qua dưới Wi-Fi kém.
+  - Hướng xử lý nằm ngoài sim, chưa thử: chu kỳ heartbeat của Fast DDS, QoS best-effort cho
+    status, hoặc nới các timeout gate.
+- Kịch bản bắt chước người điều khiển: chỉ bấm G khi mọi link đều xanh (tươi, armed, cao ≥ 0,5 m),
+  thử G tối đa 5 lần, thử START (`m`) tối đa 3 lần. Số lần START ghi ở `start_attempts`.
 - Quota CPU (chu kỳ 10 ms, đo solver p95 trong mpc.jsonl, 3 UAV, bước 1 ms; quota chỉ ảnh hưởng
   container solo, không phụ thuộc bước vật lý):
 
@@ -175,24 +215,36 @@ khác máy thấy nhau, như audit. Với 32 thấy đủ 64/64. Image sim chạ
 
 ### 4.1 Ma trận Phase 4
 
-**Chưa có kết quả hợp lệ.** Script `tools/matrix.sh` (3 profile × CPU off/on, `--repeat N`, log đầy
-đủ từng ô trong `runs/sim/matrix_<ngày>/`) đã chạy 3 lần đầy đủ:
+Cấu hình: bước 1,25 ms, `SIM_MIN_RTF` 0,80, thời gian theo giây mô phỏng, netem hiệu chỉnh theo
+tốc độ gói, mỗi ô 2 lần. Log từng ô: `runs/sim/matrix_<ngày>/`.
+- ideal: `matrix_20261213_161157`.
+- field/off: `matrix_20261213_165802`.
+- field/on và degraded: `matrix_20261213_171915`, `_172534` (đã có bước chờ link xanh trước G).
 
-| ma trận | bước | kết quả | lý do không dùng được |
+| net | CPU | lần 1 | lần 2 |
 |---|---|---|---|
-| `matrix_20261213_011336` | 1 ms | ideal: 2 lần bay hết nhiệm vụ (FAILED); field/degraded: hỏng ở chuẩn bị | RTF 0,73; code bị sửa giữa chừng |
-| `matrix_20261213_020250` | 2,5 ms | 12/12 hỏng ở chuẩn bị | FC ~287 Hz; lỗi `matrix.sh` (dưới) |
-| `matrix_20261213_023434` | 1,5 ms | 12/12 hỏng ở chuẩn bị | lỗi `matrix.sh` (dưới) |
+| ideal | off | **OK**: tới đích 77/54/107 s, UAV ≥ 1,23 m | **OK**: 79/58/76 s, ≥ 1,31 m |
+| ideal | on | **OK**: 75/78/57 s, ≥ 1,03 m | FAILED: khoảng cách UAV 0,874 m |
+| field | off | **OK**: 56/59/99 s, ≥ 1,11 m, 9–12 chu kỳ lỗi/UAV | FAILED: 0,893 m; solo3 không tới |
+| field | on | FAILED: START bị chặn (link lost, stale controller) | FAILED: solo3 không tới; 47–132 chu kỳ lỗi/UAV |
+| degraded | off | FAILED: START bị chặn 90 s (link lost cả 3) | INVALID: RTF 0,79 |
+| degraded | on | FAILED: START bị chặn | FAILED: START bị chặn |
 
-- **Lỗi `matrix.sh` (đã sửa):** script từng gọi `run.sh status` giữa `up` và `scenario`.
-  - Với lời gọi đó, 24/24 ô hỏng ở bước chuẩn bị (link lost, G bị bỏ qua, schedule mismatch), kể cả
-    với mạng ideal.
-  - Kiểm tra lại ở 1,5 ms, ideal/off ×2: có lời gọi thì 2/2 hỏng, bỏ lời gọi thì 2/2 bay hết nhiệm
-    vụ (2 dòng 1,5 ms cuối trong bảng Phase 3).
-  - Nguyên nhân chưa rõ. `status.py` chỉ subscribe, nhưng chạy ngay sau `up`, lúc DDS discovery và
-    origin còn đang diễn ra.
-- Với bước 1,25 ms hiện tại, mọi ô 3 UAV là INVALID (RTF ≈ 0,89) cho tới khi chạy trên máy nhanh
-  hơn. Đo netem riêng (mục trên) vẫn đúng, vì không phụ thuộc bước vật lý.
+- Trụ: mọi lần bay đều cách trụ ≥ 2,5 m. Không có chu kỳ nhánh dừng (`stop_plan`) nào.
+- **Khoảng cách UAV < 1 m:** 2/7 lần bay (0,874 m và 0,893 m). Khớp hướng với audit 3.1.
+- **Bị đẩy ra ngoài sân / không tới đích:** 3/7 lần bay, như mô tả ở Phase 3.
+- **Mạng kém:**
+  - field: START qua được 3/4 lần.
+  - degraded: không lần nào qua được cổng START. Nguyên nhân là các khoảng đứng của DDS reliable
+    (xem trên).
+  - Với field + giới hạn CPU, số chu kỳ lỗi của controller tăng mạnh (47–132 mỗi UAV, so với 0
+    khi ideal).
+- RTF trước khi bay giảm theo profile mạng (ideal 0,89; field 0,87–0,88; degraded 0,79–0,85), dù
+  netem không áp lên gz. Chưa rõ nguyên nhân. Khi bay, RTF là 1,0.
+- `run.sh status` gọi ngay giữa `up` và `scenario` từng làm 24/24 ô hỏng ở bước chuẩn bị;
+  `matrix.sh` không còn gọi nó. Nguyên nhân chưa rõ.
+- Các ma trận cũ (`matrix_20261213_011336`, `_020250`, `_023434`) không dùng được, xem lý do ở
+  trên và ở Phase 2.
 
 ## 5. Thay đổi ngoài `sim/`
 
@@ -211,7 +263,8 @@ khác máy thấy nhau, như audit. Với 32 thấy đủ 64/64. Image sim chạ
 - LiDAR cao 0,10 m thay vì 0,04 m. Tất cả container dùng chung đồng hồ, nên không kiểm được lỗi
   Chrony. Không mô phỏng camera/AprilTag; kịch bản dùng chế độ setpoint.
 - Quota Pi 5B chưa có số đo. Thời gian mapping/IPC của x86 khác Pi.
-- Bước vật lý 1,25 ms thay vì 1 ms; 3 UAV chỉ đạt RTF 0,89 trên máy lab (xem Phase 2).
+- Bước vật lý 1,25 ms thay vì 1 ms. Ngưỡng RTF 0,80 thay vì 0,95 (quyết định của người dùng, xem
+  Phase 2).
 - `--gui` (Gazebo GUI + RViz) mới kiểm tra cấu hình compose, chưa mở thử cửa sổ.
 - `mavlink_check` dưới Gazebo đọc tốc độ từ bridge không ổn định (−0,07/−0,02 m/s, có lần 2,75 m/s
   khi bật MPC). Chưa rõ nguyên nhân. Với `--physics sitl` thì số đọc bình thường.

@@ -1,4 +1,6 @@
 # Worse than measured: busy channel / longer range. Not from a measurement.
-#   delay mean 15 ms, jitter 15 ms (one-way p95 ~40 ms); ~5 % loss in ~0.5 s gaps
-#   (mean burst 100 packets, p = r * 5 % / 95 %).
-NETEM="delay 15ms 15ms distribution paretonormal loss gemodel 0.053% 1% 100% 0%"
+#   delay mean 15 ms, jitter 15 ms (one-way p95 ~40 ms); 5 % loss in gaps of ~0.5 s
+#   (one gap per ~10 s). apply.sh turns the loss into Gilbert-Elliott p/r for PKT_RATE.
+DELAY="15ms 15ms distribution paretonormal"
+LOSS_PCT=5
+GAP_S=0.5
